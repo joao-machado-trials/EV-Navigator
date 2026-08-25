@@ -1,0 +1,205 @@
+version: "3.9"
+
+# Ambiente de desenvolvimento local para a plataforma ChargeHub.
+# Um PostgreSQL por microservice (database-per-service) + Kafka em modo KRaft
+# (sem Zookeeper) + Kafdrop para inspecionar os topicos visualmente.
+#
+# Arrancar: docker compose up -d --build
+# Kafdrop:  http://localhost:9000
+# Gateway:  http://localhost:8080
+
+services:
+
+  # ---------- Kafka (KRaft, single-node, apenas para desenvolvimento) ----------
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: chargehub-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  kafdrop:
+    image: obsidiandynamics/kafdrop:latest
+    container_name: chargehub-kafdrop
+    depends_on:
+      - kafka
+    ports:
+      - "9000:9000"
+    environment:
+      KAFKA_BROKERCONNECT: kafka:9092
+
+  # ---------- PostgreSQL (um por servico) ----------
+  postgres-station:
+    image: postgres:16-alpine
+    container_name: chargehub-postgres-station
+    environment:
+      POSTGRES_DB: station_db
+      POSTGRES_USER: station_user
+      POSTGRES_PASSWORD: station_pass
+    ports:
+      - "5433:5432"
+    volumes:
+      - pg_station_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U station_user -d station_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-booking:
+    image: postgres:16-alpine
+    container_name: chargehub-postgres-booking
+    environment:
+      POSTGRES_DB: booking_db
+      POSTGRES_USER: booking_user
+      POSTGRES_PASSWORD: booking_pass
+    ports:
+      - "5434:5432"
+    volumes:
+      - pg_booking_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking_user -d booking_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-payment:
+    image: postgres:16-alpine
+    container_name: chargehub-postgres-payment
+    environment:
+      POSTGRES_DB: payment_db
+      POSTGRES_USER: payment_user
+      POSTGRES_PASSWORD: payment_pass
+    ports:
+      - "5435:5432"
+    volumes:
+      - pg_payment_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payment_user -d payment_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres-notification:
+    image: postgres:16-alpine
+    container_name: chargehub-postgres-notification
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: notification_user
+      POSTGRES_PASSWORD: notification_pass
+    ports:
+      - "5436:5432"
+    volumes:
+      - pg_notification_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notification_user -d notification_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ---------- Microservices ----------
+  station-service:
+    build: ./station-service
+    container_name: chargehub-station-service
+    depends_on:
+      postgres-station: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    environment:
+      DB_HOST: postgres-station
+      DB_PORT: 5432
+      DB_NAME: station_db
+      DB_USER: station_user
+      DB_PASSWORD: station_pass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "8081:8081"
+
+  booking-service:
+    build: ./booking-service
+    container_name: chargehub-booking-service
+    depends_on:
+      postgres-booking: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    environment:
+      DB_HOST: postgres-booking
+      DB_PORT: 5432
+      DB_NAME: booking_db
+      DB_USER: booking_user
+      DB_PASSWORD: booking_pass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "8082:8082"
+
+  payment-service:
+    build: ./payment-service
+    container_name: chargehub-payment-service
+    depends_on:
+      postgres-payment: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    environment:
+      DB_HOST: postgres-payment
+      DB_PORT: 5432
+      DB_NAME: payment_db
+      DB_USER: payment_user
+      DB_PASSWORD: payment_pass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "8083:8083"
+
+  notification-service:
+    build: ./notification-service
+    container_name: chargehub-notification-service
+    depends_on:
+      postgres-notification: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+    environment:
+      DB_HOST: postgres-notification
+      DB_PORT: 5432
+      DB_NAME: notification_db
+      DB_USER: notification_user
+      DB_PASSWORD: notification_pass
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "8084:8084"
+
+  api-gateway:
+    build: ./api-gateway
+    container_name: chargehub-api-gateway
+    depends_on:
+      - station-service
+      - booking-service
+      - payment-service
+      - notification-service
+    environment:
+      STATION_SERVICE_HOST: station-service
+      STATION_SERVICE_PORT: 8081
+      BOOKING_SERVICE_HOST: booking-service
+      BOOKING_SERVICE_PORT: 8082
+      PAYMENT_SERVICE_HOST: payment-service
+      PAYMENT_SERVICE_PORT: 8083
+      NOTIFICATION_SERVICE_HOST: notification-service
+      NOTIFICATION_SERVICE_PORT: 8084
+    ports:
+      - "8080:8080"
+
+volumes:
+  pg_station_data:
+  pg_booking_data:
+  pg_payment_data:
+  pg_notification_data:

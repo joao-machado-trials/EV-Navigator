@@ -1,0 +1,19 @@
+{{- range .Values.services }}
+{{- $svc := . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc.name }}
+  namespace: {{ $.Values.global.namespace }}
+  labels:
+    {{- include "chargehub.labels" (dict "svc" $svc "Values" $.Values) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "chargehub.selectorLabels" (dict "svc" $svc) | nindent 4 }}
+  ports:
+    - port: {{ $svc.port }}
+      targetPort: {{ $svc.port }}
+      protocol: TCP
+---
+{{- end }}

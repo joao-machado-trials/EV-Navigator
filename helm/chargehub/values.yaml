@@ -1,0 +1,130 @@
+# Valores por omissao (ambiente de staging). Producao usa values-prod.yaml.
+
+global:
+  # Registo ECR onde as imagens sao publicadas pelo pipeline CI/CD
+  imageRegistry: "123456789012.dkr.ecr.eu-west-1.amazonaws.com/chargehub"
+  imageTag: "latest"
+  imagePullPolicy: IfNotPresent
+  environment: staging
+  # Nome do namespace onde tudo e instalado
+  namespace: chargehub
+  # true apenas em desenvolvimento local (kind/minikube); em staging/prod
+  # as credenciais vem do External Secrets Operator + AWS Secrets Manager
+  useLocalSecrets: false
+
+  # Kafka gerido (Amazon MSK) - autenticacao IAM
+  kafka:
+    bootstrapServers: "REPLACE_WITH_MSK_BOOTSTRAP_BROKERS"
+
+  # Service Account com IRSA (IAM Roles for Service Accounts) para acesso
+  # ao MSK e Secrets Manager sem credenciais estaticas
+  serviceAccount:
+    create: true
+    name: chargehub-sa
+    annotations:
+      eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/chargehub-eks-role"
+
+# Base de dados de cada servico (RDS PostgreSQL gerido). As passwords reais
+# NAO devem viver aqui - sao injetadas via External Secrets Operator a
+# partir do AWS Secrets Manager (ver templates/secret.yaml e README).
+database:
+  port: 5432
+
+ingress:
+  enabled: true
+  className: alb
+  host: api.chargehub.example.com
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:eu-west-1:123456789012:certificate/REPLACE_ME"
+
+services:
+  - name: station-service
+    image: station-service
+    port: 8081
+    replicas: 2
+    db:
+      host: "REPLACE_WITH_RDS_STATION_ENDPOINT"
+      name: station_db
+    resources:
+      requests: { cpu: 250m, memory: 384Mi }
+      limits: { cpu: 750m, memory: 640Mi }
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    exposeOnGateway: true
+    pathPrefix: /api/stations
+
+  - name: booking-service
+    image: booking-service
+    port: 8082
+    replicas: 2
+    db:
+      host: "REPLACE_WITH_RDS_BOOKING_ENDPOINT"
+      name: booking_db
+    resources:
+      requests: { cpu: 250m, memory: 384Mi }
+      limits: { cpu: 750m, memory: 640Mi }
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 70
+    exposeOnGateway: true
+    pathPrefix: /api/bookings
+
+  - name: payment-service
+    image: payment-service
+    port: 8083
+    replicas: 2
+    db:
+      host: "REPLACE_WITH_RDS_PAYMENT_ENDPOINT"
+      name: payment_db
+    resources:
+      requests: { cpu: 250m, memory: 384Mi }
+      limits: { cpu: 750m, memory: 640Mi }
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    exposeOnGateway: true
+    pathPrefix: /api/payments
+
+  - name: notification-service
+    image: notification-service
+    port: 8084
+    replicas: 2
+    db:
+      host: "REPLACE_WITH_RDS_NOTIFICATION_ENDPOINT"
+      name: notification_db
+    resources:
+      requests: { cpu: 200m, memory: 320Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 70
+    exposeOnGateway: true
+    pathPrefix: /api/notifications
+
+  - name: api-gateway
+    image: api-gateway
+    port: 8080
+    replicas: 2
+    db: null
+    resources:
+      requests: { cpu: 200m, memory: 320Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+    exposeOnGateway: false
+    isGateway: true

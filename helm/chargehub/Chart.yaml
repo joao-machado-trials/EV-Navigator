@@ -1,0 +1,13 @@
+apiVersion: v2
+name: chargehub
+description: Plataforma ChargeHub - gestao de rede de carregamento de veiculos eletricos
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - microservices
+  - kafka
+  - postgresql
+  - ev-charging
+maintainers:
+  - name: Joao

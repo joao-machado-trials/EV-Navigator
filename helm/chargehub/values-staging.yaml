@@ -1,0 +1,5 @@
+# Staging usa os defaults de values.yaml; este ficheiro existe para
+# tornar explicito o pipeline de promocao dev -> staging -> prod.
+global:
+  environment: staging
+  imageTag: "staging"

@@ -1,0 +1,29 @@
+{{- range .Values.services }}
+{{- $svc := . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $svc.name }}-config
+  namespace: {{ $.Values.global.namespace }}
+  labels:
+    {{- include "chargehub.labels" (dict "svc" $svc "Values" $.Values) | nindent 4 }}
+data:
+  SPRING_PROFILES_ACTIVE: {{ $.Values.global.environment }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ $.Values.global.kafka.bootstrapServers | quote }}
+  {{- if $svc.db }}
+  DB_HOST: {{ $svc.db.host | quote }}
+  DB_PORT: {{ $.Values.database.port | quote }}
+  DB_NAME: {{ $svc.db.name | quote }}
+  {{- end }}
+  {{- if $svc.isGateway }}
+  STATION_SERVICE_HOST: "station-service"
+  STATION_SERVICE_PORT: "8081"
+  BOOKING_SERVICE_HOST: "booking-service"
+  BOOKING_SERVICE_PORT: "8082"
+  PAYMENT_SERVICE_HOST: "payment-service"
+  PAYMENT_SERVICE_PORT: "8083"
+  NOTIFICATION_SERVICE_HOST: "notification-service"
+  NOTIFICATION_SERVICE_PORT: "8084"
+  {{- end }}
+---
+{{- end }}

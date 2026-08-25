@@ -1,0 +1,18 @@
+ChargeHub foi instalado no namespace "{{ .Values.global.namespace }}" (ambiente: {{ .Values.global.environment }}).
+
+Para verificar o estado dos pods:
+  kubectl get pods -n {{ .Values.global.namespace }}
+
+Para veres o endpoint publico do API Gateway (via AWS Load Balancer Controller):
+  kubectl get ingress -n {{ .Values.global.namespace }}
+
+Para veres logs de um servico:
+  kubectl logs -f deployment/booking-service -n {{ .Values.global.namespace }}
+
+Endpoints disponiveis atraves do gateway ({{ .Values.ingress.host }}):
+  POST   /api/stations
+  GET    /api/stations
+  POST   /api/bookings
+  GET    /api/bookings
+  GET    /api/payments
+  GET    /api/notifications/user/{userId}
